@@ -1,3 +1,12 @@
+admin:
+  address:
+    socket_address: { address: 0.0.0.0, port_value: 9901 }
+
+layered_runtime:
+  layers:
+    - name: admin
+      admin_layer: {}
+
 static_resources:
   listeners:
     - name: main
@@ -27,6 +36,16 @@ static_resources:
                                 string_match: { exact: shard-b }
                           route: { cluster: shard-b }
                 http_filters:
+                  - name: envoy.filters.http.fault
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.fault.v3.HTTPFault
+                      upstream_cluster: shard-b
+                      abort:
+                        http_status: 503
+                        percentage: { numerator: 0, denominator: HUNDRED }
+                      delay:
+                        fixed_delay: 1s
+                        percentage: { numerator: 0, denominator: HUNDRED }
                   - name: envoy.filters.http.router
                     typed_config:
                       "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router

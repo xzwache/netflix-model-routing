@@ -1,6 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
-
+from inference import main
 from inference.main import app
 
 
@@ -38,14 +38,30 @@ def test_model_not_on_this_shard_returns_404(monkeypatch):
         assert rank(client, "v2").status_code == 404
 
 
-def test_simulated_failure_returns_503(monkeypatch):
-    monkeypatch.setenv("MODEL_IDS", '["v1"]')
-    monkeypatch.setenv("ERROR_RATE", "1")
-    with TestClient(app) as client:
-        assert rank(client, "v1").status_code == 503
-
-
 def test_rank_requires_items(client):
     response = client.post("/rank", json={"objective_config": {"model_id": "v1"}})
 
     assert response.status_code == 422
+
+
+def test_model_crash_returns_500_and_is_counted(monkeypatch):
+    def crash(items):
+        raise RuntimeError("model crashed")
+
+    monkeypatch.setenv("MODEL_IDS", '["v1"]')
+    monkeypatch.setitem(main.MODELS, "v1", crash)
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        assert rank(client, "v1").status_code == 500
+        metrics = client.get("/metrics").text
+
+    assert 'inference_requests_total{model="v1",status="error"}' in metrics
+
+
+def test_metrics_count_requests_by_model(client):
+    rank(client, "v2")
+
+    metrics = client.get("/metrics").text
+
+    assert 'inference_requests_total{model="v2",status="ok"}' in metrics
+    assert 'inference_latency_seconds_count{model="v2"}' in metrics

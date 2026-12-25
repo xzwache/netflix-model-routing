@@ -1,11 +1,11 @@
-import asyncio
-import random
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from fastapi import FastAPI, HTTPException, Request, Response
+from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
+from pydantic import BaseModel, field_validator
 from pydantic_settings import BaseSettings
+from inference.metrics import LATENCY, REQUESTS
 
 
 def keep_order(items: list[int]) -> list[int]:
@@ -25,8 +25,6 @@ MODELS: dict[str, Callable[[list[int]], list[int]]] = {
 
 class Settings(BaseSettings):
     model_ids: set[str]
-    latency_ms: int = Field(default=0, ge=0)
-    error_rate: float = Field(default=0, ge=0, le=1)
 
     @field_validator("model_ids")
     @classmethod
@@ -71,14 +69,22 @@ async def rank(body: RankRequest, request: Request) -> RankResponse:
     if model_id not in settings.model_ids:
         raise HTTPException(status_code=404, detail="Model is not hosted on this shard")
 
-    # Simulated slowness and failures, used to test fallback.
-    await asyncio.sleep(settings.latency_ms / 1000)
-    if random.random() < settings.error_rate:
-        raise HTTPException(status_code=503, detail="Simulated failure")
+    try:
+        with LATENCY.labels(model=model_id).time():
+            ranked = MODELS[model_id](body.items)
+    except Exception:
+        REQUESTS.labels(model=model_id, status = "error").inc()
+        raise
 
-    return RankResponse(model_version=model_id, items=MODELS[model_id](body.items))
+    REQUESTS.labels(model=model_id, status = "ok").inc()
+    return RankResponse(model_version = model_id, items = ranked)
 
 
 @app.get("/healthz")
 async def healthz() -> HealthResponse:
     return HealthResponse(status="ok")
+
+
+@app.get("/metrics")
+async def metrics() -> Response:
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)

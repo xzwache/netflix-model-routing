@@ -17,8 +17,6 @@ services:
     build: services/inference
     environment:
       MODEL_IDS: '["v2"]'
-      LATENCY_MS: ${V2_LATENCY_MS:-0}
-      ERROR_RATE: ${V2_ERROR_RATE:-0}
 
   envoy:
     image: envoyproxy/envoy:v1.36-latest
@@ -26,6 +24,7 @@ services:
       - ./envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro
     ports:
       - "10000:10000"
+      - "127.0.0.1:9901:9901"
     depends_on:
       - inference-a
       - inference-b
