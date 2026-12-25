@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Working notes (plans, tasks, reviews)
+Model-Serving-MVP.md
+*[Pp][Ll][Aa][Nn]*.md
+*[Tt][Aa][Ss][Kk]*.md
+*[Rr][Ee][Vv][Ii][Ee][Ww]*.md
+
+# Local files
+.DS_Store
+.idea/
