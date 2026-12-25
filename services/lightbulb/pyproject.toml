@@ -1,5 +1,5 @@
 [project]
-name = "router-python"
+name = "lightbulb"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
@@ -9,12 +9,13 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.168.4",
-    "httpx2>=2.18.2",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
     "uvicorn>=0.58.0",
 ]
 
 [project.scripts]
-router-python = "router_python:main"
+lightbulb = "lightbulb:main"
 
 [build-system]
 requires = ["uv_build>=0.11.2,<0.12.0"]
@@ -22,5 +23,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.2",
     "pytest>=9.2.0",
 ]

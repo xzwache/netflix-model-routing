@@ -1,0 +1,15 @@
+{
+  "models": {
+    "v1": {"routing_key": "shard-a"},
+    "v2": {"routing_key": "shard-b"}
+  },
+  "routes": [
+    {
+      "objective": "recommendations",
+      "experiment": "ranking-01",
+      "baseline": "v1",
+      "candidate": "v2",
+      "candidate_percent": 20
+    }
+  ]
+}

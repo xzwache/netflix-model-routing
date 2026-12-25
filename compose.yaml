@@ -1,0 +1,31 @@
+services:
+  lightbulb:
+    build: services/lightbulb
+    environment:
+      ROUTES_FILE: /configs/routes.local.json
+    volumes:
+      - ./configs:/configs:ro
+    ports:
+      - "8000:8000"
+
+  inference-a:
+    build: services/inference
+    environment:
+      MODEL_IDS: '["v1"]'
+
+  inference-b:
+    build: services/inference
+    environment:
+      MODEL_IDS: '["v2"]'
+      LATENCY_MS: ${V2_LATENCY_MS:-0}
+      ERROR_RATE: ${V2_ERROR_RATE:-0}
+
+  envoy:
+    image: envoyproxy/envoy:v1.36-latest
+    volumes:
+      - ./envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro
+    ports:
+      - "10000:10000"
+    depends_on:
+      - inference-a
+      - inference-b
