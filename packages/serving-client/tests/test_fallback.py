@@ -4,6 +4,7 @@ import httpx2
 import pytest
 
 from serving_client import ServingClient, ServingError, ServingTimeout
+from prometheus_client import REGISTRY
 
 V1 = {"routing_key": "shard-a", "objective_config": {"model_id": "v1"}}
 V2 = {"routing_key": "shard-b", "objective_config": {"model_id": "v2"}}
@@ -125,3 +126,17 @@ def test_lightbulb_down_without_cache_is_an_error():
 
     with pytest.raises(ServingError):
         run(platform, rank)
+
+
+def test_fallback_is_counted():
+    def count():
+        labels = {"model": "v2", "reason": "HTTPStatusError"}
+        return REGISTRY.get_sample_value("serving_client_fallbacks_total", labels) or 0
+
+    platform = FakePlatform(V2_WITH_FALLBACK)
+    platform.shard_status["shard-b"] = 503
+    before = count()
+
+    run(platform, rank)
+
+    assert count() == before + 1

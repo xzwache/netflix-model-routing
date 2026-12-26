@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections import OrderedDict
 from typing import Any
+from serving_client.metrics import FALLBACKS
 
 import httpx2
 
@@ -80,12 +81,15 @@ class ServingClient:
         except (TimeoutError, httpx2.HTTPError) as error:
             if not (_is_outage(error) or _is_not_found(error)):
                 raise
+            model_id = decision["objective_config"]["model_id"]
+            reason = type(error).__name__
             logger.warning(
                 "Model %s failed (%s), falling back to %s",
-                decision["objective_config"]["model_id"],
-                type(error).__name__,
+                model_id,
+                reason,
                 fallback["objective_config"]["model_id"],
             )
+            FALLBACKS.labels(model=model_id, reason=reason).inc()
         return await self._get_rank(fallback, items)
 
     async def _resolve(self, objective: str, user_id: str) -> Decision:
