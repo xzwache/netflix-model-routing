@@ -7,6 +7,10 @@ from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
 from lightbulb.config import ServingConfig, Settings
 from lightbulb.selection import select_model
+import logging
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -55,6 +59,10 @@ async def resolve(body: ResolveRequest, request: Request) -> ResolveResponse:
     model_id = select_model(route, body.user_id)
 
     DECISIONS.labels(objective=body.objective, model=model_id).inc()
+    logger.info(
+        "request_id=%s objective=%s model=%s",
+        request.headers.get("x-request-id", "-"), body.objective, model_id,
+    )
 
     chosen = decide(model_id)
     return ResolveResponse(

@@ -6,6 +6,10 @@ from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 from pydantic import BaseModel, field_validator
 from pydantic_settings import BaseSettings
 from inference.metrics import LATENCY, REQUESTS
+import logging
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 
 def keep_order(items: list[int]) -> list[int]:
@@ -77,6 +81,10 @@ async def rank(body: RankRequest, request: Request) -> RankResponse:
         raise
 
     REQUESTS.labels(model=model_id, status = "ok").inc()
+    logger.info(
+        "request_id=%s model=%s status=ok",
+        request.headers.get("x-request-id", "-"), model_id,
+    )
     return RankResponse(model_version = model_id, items = ranked)
 
 

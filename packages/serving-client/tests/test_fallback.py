@@ -24,8 +24,10 @@ class FakePlatform:
         self.shard_delay = {"shard-a": 0, "shard-b": 0}
         self.unreachable = set()
         self.calls = []
+        self.request_ids = []
 
     async def handle(self, request):
+        self.request_ids.append(request.headers["x-request-id"])
         if request.url.host == "lightbulb":
             return httpx2.Response(self.lightbulb_status, json=self.decision)
 
@@ -140,3 +142,26 @@ def test_fallback_is_counted():
     run(platform, rank)
 
     assert count() == before + 1
+
+
+def test_same_request_id_is_sent_everywhere_and_logged(caplog):
+    platform = FakePlatform(V2_WITH_FALLBACK)
+    platform.shard_status["shard-b"] = 503
+
+    run(platform, rank)
+
+    assert len(platform.request_ids) == 3  # Lightbulb, v2, v1
+    assert len(set(platform.request_ids)) == 1
+    assert platform.request_ids[0] in caplog.text
+
+
+def test_each_request_gets_its_own_id():
+    platform = FakePlatform(V1)
+
+    async def scenario(client):
+        await rank(client)
+        await rank(client)
+
+    run(platform, scenario)
+
+    assert len(set(platform.request_ids)) == 2
