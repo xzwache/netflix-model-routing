@@ -28,3 +28,17 @@ services:
     depends_on:
       - inference-a
       - inference-b
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: serving
+      POSTGRES_PASSWORD: serving #local only
+      POSTGRES_DB: serving
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+volumes:
+  postgres-data:
