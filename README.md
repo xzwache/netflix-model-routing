@@ -176,7 +176,7 @@ The client is a library, so its counter lives in the backend's process, and that
 make test
 ```
 
-This runs the test suites for inference, Lightbulb and the client. They cover the split boundaries, configuration validation, every row of the failure table, metrics and request ID propagation. They don't need Docker.
+This runs the test suites for inference, Lightbulb, the client and the control plane. They cover the split boundaries, configuration validation, every row of the failure table, metrics, request ID propagation and route revisions. The control plane tests need Docker: they run against PostgreSQL, in a separate database that is recreated each time.
 
 ## Repository layout
 
