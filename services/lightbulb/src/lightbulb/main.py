@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel
+from lightbulb.metrics import DECISIONS
+from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
 from lightbulb.config import ServingConfig, Settings
 from lightbulb.selection import select_model
@@ -51,9 +53,17 @@ async def resolve(body: ResolveRequest, request: Request) -> ResolveResponse:
         )
 
     model_id = select_model(route, body.user_id)
+
+    DECISIONS.labels(objective=body.objective, model=model_id).inc()
+
     chosen = decide(model_id)
     return ResolveResponse(
         routing_key=chosen.routing_key,
         objective_config=chosen.objective_config,
         fallback=None if model_id == route.baseline else decide(route.baseline),
     )
+
+@app.get("/metrics")
+async def metrics() -> Response:
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+

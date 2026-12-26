@@ -72,3 +72,10 @@ def test_candidate_comes_with_fallback(client):
             "objective_config": {"model_id": "v1"},
         },
     }
+
+def test_decisions_are_counted(client):
+    client.post("/resolve", json={"objective": "new-model-for-everyone", "user_id": "228"})
+
+    metrics = client.get("/metrics").json()
+    expected = 'lightbulb_decisions_total{model="v2",objective="new-model-for-everyone"}'
+    assert metrics == expected
