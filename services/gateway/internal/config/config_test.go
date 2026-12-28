@@ -16,6 +16,10 @@ func validSettings() map[string]string {
 		"GATEWAY_IDLE_TIMEOUT":        "2m",
 		"GATEWAY_DRAIN_DELAY":         "0s",
 		"GATEWAY_SHUTDOWN_TIMEOUT":    "20s",
+		"GATEWAY_MAX_REQUEST_BYTES":   "1000",
+		"GATEWAY_PROVIDER_URL":        "https://provider.test/v1",
+		"GATEWAY_PROVIDER_KEY":        "sk-test",
+		"GATEWAY_PROVIDER_TIMEOUT":    "2m",
 	}
 }
 
@@ -35,6 +39,10 @@ func TestLoadReadsSettings(t *testing.T) {
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		ShutdownTimeout:   20 * time.Second,
+		MaxRequestBytes:   1000,
+		ProviderURL:       "https://provider.test/v1",
+		ProviderKey:       NewSecret("sk-test"),
+		ProviderTimeout:   2 * time.Minute,
 	}
 	if got != want {
 		t.Errorf("got %+v, want %+v", got, want)
@@ -43,11 +51,12 @@ func TestLoadReadsSettings(t *testing.T) {
 
 func TestLoadRefusesWrongSettings(t *testing.T) {
 	tests := map[string]struct{ name, value string }{
-		"missing address": {"GATEWAY_ADDRESS", ""},
-		"unknown level":   {"GATEWAY_LOG_LEVEL", "loud"},
-		"not a duration":  {"GATEWAY_IDLE_TIMEOUT", "soon"},
-		"negative delay":  {"GATEWAY_DRAIN_DELAY", "-1s"},
-		"timeout of zero": {"GATEWAY_SHUTDOWN_TIMEOUT", "0s"},
+		"missing address":      {"GATEWAY_ADDRESS", ""},
+		"unknown level":        {"GATEWAY_LOG_LEVEL", "loud"},
+		"not a duration":       {"GATEWAY_IDLE_TIMEOUT", "soon"},
+		"negative delay":       {"GATEWAY_DRAIN_DELAY", "-1s"},
+		"timeout of zero":      {"GATEWAY_SHUTDOWN_TIMEOUT", "0s"},
+		"size is not a number": {"GATEWAY_MAX_REQUEST_BYTES", "big"},
 	}
 	for title, test := range tests {
 		t.Run(title, func(t *testing.T) {

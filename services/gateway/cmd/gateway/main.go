@@ -9,6 +9,7 @@ import (
 
 	"gateway/internal/config"
 	"gateway/internal/logging"
+	"gateway/internal/provider"
 	"gateway/internal/server"
 )
 
@@ -34,6 +35,7 @@ func run() error {
 	// After the first signal, a second Ctrl+C kills the process at once.
 	context.AfterFunc(ctx, stop)
 
-	serv := server.New(cfg, logger)
+	openAI := provider.NewOpenAI(cfg.ProviderURL, cfg.ProviderKey, cfg.ProviderTimeout)
+	serv := server.New(cfg, logger, openAI)
 	return serv.Run(ctx)
 }

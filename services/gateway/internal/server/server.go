@@ -11,19 +11,24 @@ import (
 	"time"
 
 	"gateway/internal/config"
+	"gateway/internal/provider"
 )
 
 type Server struct {
 	http            *http.Server
 	logger          *slog.Logger
+	provider        provider.Provider
+	maxRequestBytes int64
 	ready           atomic.Bool
 	drainDelay      time.Duration
 	shutdownTimeout time.Duration
 }
 
-func New(cfg config.Config, logger *slog.Logger) *Server {
+func New(cfg config.Config, logger *slog.Logger, modelProvider provider.Provider) *Server {
 	s := &Server{
 		logger:          logger,
+		provider:        modelProvider,
+		maxRequestBytes: cfg.MaxRequestBytes,
 		drainDelay:      cfg.DrainDelay,
 		shutdownTimeout: cfg.ShutdownTimeout,
 	}
@@ -31,6 +36,7 @@ func New(cfg config.Config, logger *slog.Logger) *Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
+	mux.HandleFunc("POST /v1/chat/completions", s.chat)
 
 	// No WriteTimeout: it would cut off long streamed answers.
 	s.http = &http.Server{
@@ -44,53 +50,53 @@ func New(cfg config.Config, logger *slog.Logger) *Server {
 	return s
 }
 
-func (s *Server) Run(ctx context.Context) error {
-	listener, err := net.Listen("tcp", s.http.Addr)
+func (server *Server) Run(ctx context.Context) error {
+	listener, err := net.Listen("tcp", server.http.Addr)
 	if err != nil {
 		return fmt.Errorf("open address: %w", err)
 	}
 
-	return s.serve(ctx, listener)
+	return server.serve(ctx, listener)
 }
 
-func (s *Server) serve(ctx context.Context, listener net.Listener) error {
+func (server *Server) serve(ctx context.Context, listener net.Listener) error {
 	failed := make(chan error, 1)
-	go func() { failed <- s.http.Serve(listener) }()
+	go func() { failed <- server.http.Serve(listener) }()
 
-	s.ready.Store(true)
-	s.logger.Info("gateway started", "address", listener.Addr().String())
+	server.ready.Store(true)
+	server.logger.Info("gateway started", "address", listener.Addr().String())
 
 	select {
 	case err := <-failed:
 		return fmt.Errorf("serve requests: %w", err)
 	case <-ctx.Done():
-		return s.shutdown()
+		return server.shutdown()
 	}
 }
 
-func (s *Server) shutdown() error {
-	s.ready.Store(false)
-	s.logger.Info("shutting down", "drain_delay", s.drainDelay.String(), "timeout", s.shutdownTimeout.String())
+func (server *Server) shutdown() error {
+	server.ready.Store(false)
+	server.logger.Info("shutting down", "drain_delay", server.drainDelay.String(), "timeout", server.shutdownTimeout.String())
 
 	// The load balancer needs time to see /readyz fail and stop sending requests.
-	time.Sleep(s.drainDelay)
+	time.Sleep(server.drainDelay)
 
-	ctx, cancel := context.WithTimeout(context.Background(), s.shutdownTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), server.shutdownTimeout)
 	defer cancel()
 
-	if err := s.http.Shutdown(ctx); err != nil {
-		return fmt.Errorf("finish running requests: %w", errors.Join(err, s.http.Close()))
+	if err := server.http.Shutdown(ctx); err != nil {
+		return fmt.Errorf("finish running requests: %w", errors.Join(err, server.http.Close()))
 	}
-	s.logger.Info("gateway stopped")
+	server.logger.Info("gateway stopped")
 	return nil
 }
 
-func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
+func (server *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func (s *Server) readyz(w http.ResponseWriter, _ *http.Request) {
-	if !s.ready.Load() {
+func (server *Server) readyz(w http.ResponseWriter, _ *http.Request) {
+	if !server.ready.Load() {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}

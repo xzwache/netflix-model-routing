@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 )
 
@@ -62,4 +63,18 @@ func (r *reader) positiveDuration(name string) time.Duration {
 	}
 
 	return duration
+}
+
+func (r *reader) positiveNumber(name string) int64 {
+	value := r.text(name)
+	if value == "" {
+		return 0
+	}
+
+	number, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || number <= 0 {
+		r.fail(name, "must be a whole number more than 0")
+		return 0
+	}
+	return number
 }
