@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,6 +23,10 @@ func (server *Server) chat(writer http.ResponseWriter, request *http.Request) {
 
 	answer, err := server.provider.Chat(request.Context(), body)
 	if err != nil {
+		if agentLeft(request) {
+			server.logger.Info("agent left before the answer started")
+			return
+		}
 		server.logger.Error("provider call failed", "error", err)
 		if isTimeout(err) {
 			server.writeError(writer, http.StatusGatewayTimeout, "provider took too long")
@@ -30,6 +35,7 @@ func (server *Server) chat(writer http.ResponseWriter, request *http.Request) {
 		server.writeError(writer, http.StatusBadGateway, "provider call failed")
 		return
 	}
+
 	defer func() {
 		if err := answer.Body.Close(); err != nil {
 			server.logger.Warn("could not close provider answer", "error", err)
@@ -41,11 +47,23 @@ func (server *Server) chat(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Retry-After", answer.RetryAfter)
 	}
 	writer.WriteHeader(answer.Status)
-	if _, err := io.Copy(writer, answer.Body); err != nil {
-		server.logger.Error("answer was cut off", "error", err)
+	if err := streamResponse(writer, answer.Body); err != nil {
+		if agentLeft(request) {
+			server.logger.Info("agent left during the answer")
+			return
+		}
+
+		server.logger.Error("answer was cut off during response", "error", err)
 		// Break the connection, otherwise half an answer looks like a complete one.
 		panic(http.ErrAbortHandler)
 	}
+
+}
+
+// TODO: shouldn't we have the logging or smth for such cases for observability?
+func agentLeft(request *http.Request) bool {
+	result := errors.Is(request.Context().Err(), context.Canceled)
+	return result
 }
 
 func isTimeout(err error) bool {

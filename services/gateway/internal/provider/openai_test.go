@@ -84,8 +84,7 @@ func TestOpenAILimitsWaitForHeaders(t *testing.T) {
 	_, err := callOpenAI(t, cfg, func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 	})
-	var timeout net.Error
-	if !errors.As(err, &timeout) || !timeout.Timeout() {
+	if !isTimeout(err) {
 		t.Errorf("got %v, want a timeout", err)
 	}
 }
@@ -138,5 +137,39 @@ func TestOpenAIKeepsLongActiveStream(t *testing.T) {
 	defer answer.Body.Close()
 	if body, err := io.ReadAll(answer.Body); err != nil || len(body) != 10 {
 		t.Errorf("got %q and error %v", body, err)
+	}
+}
+
+func isTimeout(err error) bool {
+	var netError net.Error
+	return errors.As(err, &netError) && netError.Timeout()
+}
+
+func TestOpenAILimitsDial(t *testing.T) {
+	cfg := timeouts()
+	cfg.URL = "http://127.0.0.1:1"
+	cfg.DialTimeout = time.Nanosecond
+	if _, err := NewOpenAI(cfg).Chat(context.Background(), nil); !isTimeout(err) {
+		t.Errorf("got %v, want a timeout", err)
+	}
+}
+
+func TestOpenAILimitsTLSHandshake(t *testing.T) {
+	// Accepts connections but never answers the handshake.
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+
+	cfg := timeouts()
+	cfg.URL = "https://" + silent.Addr().String()
+	cfg.TLSHandshakeTimeout = 20 * time.Millisecond
+	start := time.Now()
+	if _, err := NewOpenAI(cfg).Chat(context.Background(), nil); !isTimeout(err) {
+		t.Errorf("got %v, want a timeout", err)
+	}
+	if waited := time.Since(start); waited > time.Second {
+		t.Errorf("waited %s, want about %s", waited, cfg.TLSHandshakeTimeout)
 	}
 }

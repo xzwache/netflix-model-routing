@@ -10,7 +10,6 @@ import (
 // ErrKeyRefused means the provider did not accept the gateway's API key.
 var ErrKeyRefused = errors.New("provider refused the API key")
 
-// Provider answers chat requests. Requests and answers use the OpenAI format.
 type Provider interface {
 	// Chat returns an answer whose Body the caller must close.
 	Chat(ctx context.Context, body []byte) (*Answer, error)
