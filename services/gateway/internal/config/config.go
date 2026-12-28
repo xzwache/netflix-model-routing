@@ -15,9 +15,18 @@ type Config struct {
 	DrainDelay        time.Duration
 	ShutdownTimeout   time.Duration
 	MaxRequestBytes   int64
-	ProviderURL       string
-	ProviderKey       Secret
-	ProviderTimeout   time.Duration
+	Provider          Provider
+}
+
+// Provider has one time limit for each stage of a request.
+type Provider struct {
+	URL                     string
+	Key                     Secret
+	DialTimeout             time.Duration
+	TLSHandshakeTimeout     time.Duration
+	ResponseHeaderTimeout   time.Duration
+	StreamInactivityTimeout time.Duration
+	RequestTimeout          time.Duration
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -31,9 +40,15 @@ func Load(getenv func(string) string) (Config, error) {
 		DrainDelay:        r.duration("GATEWAY_DRAIN_DELAY"),
 		ShutdownTimeout:   r.positiveDuration("GATEWAY_SHUTDOWN_TIMEOUT"),
 		MaxRequestBytes:   r.positiveNumber("GATEWAY_MAX_REQUEST_BYTES"),
-		ProviderURL:       r.text("GATEWAY_PROVIDER_URL"),
-		ProviderKey:       NewSecret(r.text("GATEWAY_PROVIDER_KEY")),
-		ProviderTimeout:   r.positiveDuration("GATEWAY_PROVIDER_TIMEOUT"),
+		Provider: Provider{
+			URL:                     r.text("GATEWAY_PROVIDER_URL"),
+			Key:                     NewSecret(r.text("GATEWAY_PROVIDER_KEY")),
+			DialTimeout:             r.positiveDuration("GATEWAY_PROVIDER_DIAL_TIMEOUT"),
+			TLSHandshakeTimeout:     r.positiveDuration("GATEWAY_PROVIDER_TLS_HANDSHAKE_TIMEOUT"),
+			ResponseHeaderTimeout:   r.positiveDuration("GATEWAY_PROVIDER_RESPONSE_HEADER_TIMEOUT"),
+			StreamInactivityTimeout: r.positiveDuration("GATEWAY_PROVIDER_STREAM_INACTIVITY_TIMEOUT"),
+			RequestTimeout:          r.positiveDuration("GATEWAY_PROVIDER_REQUEST_TIMEOUT"),
+		},
 	}
 	if err := errors.Join(r.errs...); err != nil {
 		return Config{}, err

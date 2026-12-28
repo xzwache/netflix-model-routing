@@ -35,7 +35,7 @@ func run() error {
 	// After the first signal, a second Ctrl+C kills the process at once.
 	context.AfterFunc(ctx, stop)
 
-	openAI := provider.NewOpenAI(cfg.ProviderURL, cfg.ProviderKey, cfg.ProviderTimeout)
+	openAI := provider.NewOpenAI(cfg.Provider)
 	serv := server.New(cfg, logger, openAI)
 	return serv.Run(ctx)
 }

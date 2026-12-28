@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"time"
 
@@ -13,20 +14,53 @@ import (
 
 // OpenAI is the adapter for any provider that accepts the OpenAI format.
 type OpenAI struct {
-	url    string
-	key    config.Secret
-	client *http.Client
+	url               string
+	key               config.Secret
+	client            *http.Client
+	inactivityTimeout time.Duration
+	requestTimeout    time.Duration
 }
 
-func NewOpenAI(url string, key config.Secret, answerTimeout time.Duration) *OpenAI {
+func NewOpenAI(cfg config.Provider) *OpenAI {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = (&net.Dialer{Timeout: cfg.DialTimeout}).DialContext
+	transport.TLSHandshakeTimeout = cfg.TLSHandshakeTimeout
+	transport.ResponseHeaderTimeout = cfg.ResponseHeaderTimeout
 
-	// Limits the wait for the answer to start, not the whole answer.
-	transport.ResponseHeaderTimeout = answerTimeout
-	return &OpenAI{url: url, key: key, client: &http.Client{Transport: transport}}
+	return &OpenAI{
+		url:               cfg.URL,
+		key:               cfg.Key,
+		client:            &http.Client{Transport: transport},
+		inactivityTimeout: cfg.StreamInactivityTimeout,
+		requestTimeout:    cfg.RequestTimeout,
+	}
 }
 
 func (openAI *OpenAI) Chat(ctx context.Context, body []byte) (*Answer, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	ctx, stopDeadline := context.WithTimeout(ctx, openAI.requestTimeout)
+	release := func() {
+		stopDeadline()
+		cancel(nil)
+	}
+
+	answer, err := openAI.send(ctx, body)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	// The answer is still arriving, so the time limits must live until Body is closed.
+	answer.Body = &watchedBody{
+		ReadCloser:        answer.Body,
+		inactivityTimeout: openAI.inactivityTimeout,
+		cancel:            cancel,
+		cause:             func() error { return context.Cause(ctx) },
+		release:           release,
+	}
+	return answer, nil
+}
+
+func (openAI *OpenAI) send(ctx context.Context, body []byte) (*Answer, error) {
 	url := openAI.url + "/chat/completions"
 	request, err := http.NewRequestWithContext(
 		ctx,

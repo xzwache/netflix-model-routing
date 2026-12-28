@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 )
 
@@ -22,6 +23,10 @@ func (server *Server) chat(writer http.ResponseWriter, request *http.Request) {
 	answer, err := server.provider.Chat(request.Context(), body)
 	if err != nil {
 		server.logger.Error("provider call failed", "error", err)
+		if isTimeout(err) {
+			server.writeError(writer, http.StatusGatewayTimeout, "provider took too long")
+			return
+		}
 		server.writeError(writer, http.StatusBadGateway, "provider call failed")
 		return
 	}
@@ -38,7 +43,14 @@ func (server *Server) chat(writer http.ResponseWriter, request *http.Request) {
 	writer.WriteHeader(answer.Status)
 	if _, err := io.Copy(writer, answer.Body); err != nil {
 		server.logger.Error("answer was cut off", "error", err)
+		// Break the connection, otherwise half an answer looks like a complete one.
+		panic(http.ErrAbortHandler)
 	}
+}
+
+func isTimeout(err error) bool {
+	var netError net.Error
+	return errors.As(err, &netError) && netError.Timeout()
 }
 
 type errorAnswer struct {

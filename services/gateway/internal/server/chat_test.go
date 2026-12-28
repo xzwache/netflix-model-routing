@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -82,4 +83,24 @@ func TestChatDoesNotSendHalfARequest(t *testing.T) {
 	if recorder.Code != http.StatusBadRequest {
 		t.Errorf("got %d", recorder.Code)
 	}
+}
+
+func TestChatReportsProviderTimeout(t *testing.T) {
+	got := ask(`{}`, func([]byte) (*provider.Answer, error) {
+		return nil, fmt.Errorf("call provider: %w", context.DeadlineExceeded)
+	})
+	if got.Code != http.StatusGatewayTimeout {
+		t.Errorf("got %d", got.Code)
+	}
+}
+
+func TestChatBreaksConnectionWhenAnswerIsCutOff(t *testing.T) {
+	defer func() {
+		if got := recover(); got != http.ErrAbortHandler {
+			t.Errorf("got %v, want http.ErrAbortHandler", got)
+		}
+	}()
+	ask(`{}`, func([]byte) (*provider.Answer, error) {
+		return &provider.Answer{Status: http.StatusOK, Body: io.NopCloser(brokenBody{})}, nil
+	})
 }
