@@ -36,7 +36,8 @@ func New(cfg config.Config, logger *slog.Logger, modelProvider provider.Provider
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
-	mux.HandleFunc("POST /v1/chat/completions", s.chat)
+	mux.Handle("POST /v1/chat/completions",
+		s.logRequests(handleCrashes(http.HandlerFunc(s.chat))))
 
 	// No WriteTimeout: it would cut off long streamed answers.
 	s.http = &http.Server{
