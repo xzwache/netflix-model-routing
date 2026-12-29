@@ -25,6 +25,8 @@ const (
 type requestInfo struct {
 	logger    *slog.Logger // Adds the request ID to every line.
 	result    result
+	alias     string
+	model     string
 	status    int // 0 until the answer starts.
 	firstByte time.Time
 }

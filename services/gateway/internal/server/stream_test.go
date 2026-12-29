@@ -33,13 +33,13 @@ func startStream(t *testing.T) (*liveProvider, *http.Response) {
 	t.Helper()
 	body, answer := io.Pipe()
 	live := &liveProvider{answer: answer, body: body, stopped: make(chan struct{})}
-	s := New(config.Config{MaxRequestBytes: 100}, slog.New(slog.DiscardHandler), live)
+	s := newTestServer(t, config.Config{MaxRequestBytes: 100}, slog.New(slog.DiscardHandler), live)
 	gateway := httptest.NewServer(s.http.Handler)
 	t.Cleanup(gateway.Close)
 
 	go io.WriteString(answer, "Hel")
 	client := http.Client{Timeout: 5 * time.Second}
-	response, err := client.Post(gateway.URL+"/v1/chat/completions", "application/json", strings.NewReader(`{}`))
+	response, err := client.Post(gateway.URL+"/v1/chat/completions", "application/json", strings.NewReader(codingRequest))
 	if err != nil {
 		t.Fatal(err)
 	}

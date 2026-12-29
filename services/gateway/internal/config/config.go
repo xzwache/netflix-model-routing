@@ -15,6 +15,7 @@ type Config struct {
 	DrainDelay        time.Duration
 	ShutdownTimeout   time.Duration
 	MaxRequestBytes   int64
+	RoutesFilePath    string
 	Provider          Provider
 }
 
@@ -40,6 +41,7 @@ func Load(getenv func(string) string) (Config, error) {
 		DrainDelay:        r.duration("GATEWAY_DRAIN_DELAY"),
 		ShutdownTimeout:   r.positiveDuration("GATEWAY_SHUTDOWN_TIMEOUT"),
 		MaxRequestBytes:   r.positiveNumber("GATEWAY_MAX_REQUEST_BYTES"),
+		RoutesFilePath:    r.text("GATEWAY_ROUTES_FILE_PATH"),
 		Provider: Provider{
 			URL:                     r.text("GATEWAY_PROVIDER_URL"),
 			Key:                     NewSecret(r.text("GATEWAY_PROVIDER_KEY")),

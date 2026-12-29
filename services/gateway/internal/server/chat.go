@@ -2,42 +2,39 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
-	"net"
+	"fmt"
 	"net/http"
+
+	"gateway/internal/provider"
+	"gateway/internal/routing"
 )
+
+// errGateway marks our own mistakes, so we don't blame the provider for them.
+var errGateway = errors.New("gateway error")
 
 func (server *Server) chat(writer http.ResponseWriter, request *http.Request) {
 	info := infoFrom(request.Context())
 
-	body, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, server.maxRequestBytes))
+	chat, err := readChatRequest(http.MaxBytesReader(writer, request.Body, server.maxRequestBytes))
 	if err != nil {
+		refuseRequest(writer, info, err)
+		return
+	}
+	route, found := server.routes.Find(chat.alias)
+	if !found {
 		info.result = resultBadRequest
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeError(writer, info, http.StatusRequestEntityTooLarge, "request is too large")
-			return
-		}
-		writeError(writer, info, http.StatusBadRequest, "could not read the request")
+		writeError(writer, info, http.StatusNotFound, fmt.Sprintf("model %q does not exist", chat.alias))
 		return
 	}
 
-	answer, err := server.provider.Chat(request.Context(), body)
+	target := route.Models[0]
+	info.alias, info.model = chat.alias, target.String()
+	writer.Header().Set("X-Gateway-Model", info.model)
+
+	answer, err := server.callModel(request.Context(), target, chat)
 	if err != nil {
-		if agentLeft(request) {
-			info.result = resultAgentLeft
-			return
-		}
-		info.logger.Error("provider call failed", "error", err)
-		if isTimeout(err) {
-			info.result = resultProviderTimeout
-			writeError(writer, info, http.StatusGatewayTimeout, "provider took too long")
-			return
-		}
-		info.result = resultProviderFailed
-		writeError(writer, info, http.StatusBadGateway, "provider call failed")
+		reportFailedCall(writer, request, info, err)
 		return
 	}
 	defer func() {
@@ -45,7 +42,23 @@ func (server *Server) chat(writer http.ResponseWriter, request *http.Request) {
 			info.logger.Warn("could not close provider answer", "error", err)
 		}
 	}()
+	sendAnswer(writer, request, info, answer)
+}
 
+// callModel returns an answer whose Body the caller must close.
+func (server *Server) callModel(ctx context.Context, target routing.Target, chat *chatRequest) (*provider.Answer, error) {
+	modelProvider, err := server.getProvider(target.Provider)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errGateway, err)
+	}
+	body, err := chat.bodyFor(target.Model)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errGateway, err)
+	}
+	return modelProvider.Chat(ctx, body)
+}
+
+func sendAnswer(writer http.ResponseWriter, request *http.Request, info *requestInfo, answer *provider.Answer) {
 	if answer.Status >= http.StatusBadRequest {
 		info.result = resultProviderRefused
 	}
@@ -54,41 +67,17 @@ func (server *Server) chat(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Retry-After", answer.RetryAfter)
 	}
 	writer.WriteHeader(answer.Status)
-	if err := streamResponse(writer, answer.Body); err != nil {
-		if agentLeft(request) {
-			info.result = resultAgentLeft
-			return
-		}
-		info.result = resultCutOff
-		info.logger.Error("answer was cut off", "error", err)
-		// Break the connection, otherwise half an answer looks like a complete one.
-		panic(http.ErrAbortHandler)
+
+	err := streamResponse(writer, answer.Body)
+	if err == nil {
+		return
 	}
-}
-
-func agentLeft(request *http.Request) bool {
-	return errors.Is(request.Context().Err(), context.Canceled)
-}
-
-func isTimeout(err error) bool {
-	var netError net.Error
-	return errors.As(err, &netError) && netError.Timeout()
-}
-
-type errorAnswer struct {
-	Error errorDetail `json:"error"`
-}
-
-type errorDetail struct {
-	Message string `json:"message"`
-	Type    string `json:"type"`
-}
-
-func writeError(writer http.ResponseWriter, info *requestInfo, status int, message string) {
-	writer.Header().Set("Content-Type", "application/json")
-	writer.WriteHeader(status)
-	answer := errorAnswer{Error: errorDetail{Message: message, Type: "gateway_error"}}
-	if err := json.NewEncoder(writer).Encode(answer); err != nil {
-		info.logger.Warn("could not send error response", "error", err)
+	if agentLeft(request) {
+		info.result = resultAgentLeft
+		return
 	}
+	info.result = resultCutOff
+	info.logger.Error("answer was cut off", "error", err)
+	// Break the connection, otherwise half an answer looks like a complete one.
+	panic(http.ErrAbortHandler)
 }

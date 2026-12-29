@@ -22,9 +22,9 @@ const prompt = "private prompt"
 func runLogged(t *testing.T, ctx context.Context, answer providerFunc) (*httptest.ResponseRecorder, map[string]any, string) {
 	t.Helper()
 	var logs bytes.Buffer
-	s := New(config.Config{MaxRequestBytes: 100}, slog.New(slog.NewJSONHandler(&logs, nil)), answer)
+	s := newTestServer(t, config.Config{MaxRequestBytes: 100}, slog.New(slog.NewJSONHandler(&logs, nil)), answer)
 	recorder := httptest.NewRecorder()
-	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/chat/completions", strings.NewReader(prompt))
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"coding","prompt":"`+prompt+`"}`))
 	func() {
 		defer func() {
 			if reason := recover(); reason != nil && reason != http.ErrAbortHandler {
@@ -78,6 +78,9 @@ func TestRequestLogSaysHowRequestEnded(t *testing.T) {
 			recorder, line, logs := runLogged(t, test.ctx, test.answer)
 			if line["result"] != string(test.result) || line["status"] != float64(test.status) {
 				t.Errorf("got %v", line)
+			}
+			if line["alias"] != "coding" || line["model"] != "test/real" {
+				t.Errorf("log has alias %v and model %v", line["alias"], line["model"])
 			}
 			if id := recorder.Header().Get("X-Request-Id"); id == "" || line["request_id"] != id {
 				t.Errorf("agent got ID %q, log has %v", id, line["request_id"])

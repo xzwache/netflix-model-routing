@@ -22,6 +22,10 @@ func (server *Server) logRequests(next http.Handler) http.Handler {
 				"result", info.result,
 				"duration_ms", time.Since(started).Milliseconds(),
 			}
+			if info.model != "" {
+				fields = append(fields, "alias", info.alias, "model", info.model)
+			}
+
 			if !info.firstByte.IsZero() {
 				fields = append(fields, "first_byte_ms", info.firstByte.Sub(started).Milliseconds())
 			}

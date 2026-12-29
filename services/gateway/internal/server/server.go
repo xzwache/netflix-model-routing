@@ -12,22 +12,25 @@ import (
 
 	"gateway/internal/config"
 	"gateway/internal/provider"
+	"gateway/internal/routing"
 )
 
 type Server struct {
 	http            *http.Server
 	logger          *slog.Logger
-	provider        provider.Provider
+	providers       map[string]provider.Provider
+	routes          *routing.Store
 	maxRequestBytes int64
 	ready           atomic.Bool
 	drainDelay      time.Duration
 	shutdownTimeout time.Duration
 }
 
-func New(cfg config.Config, logger *slog.Logger, modelProvider provider.Provider) *Server {
+func New(cfg config.Config, logger *slog.Logger, providers map[string]provider.Provider, routes *routing.Store) *Server {
 	s := &Server{
 		logger:          logger,
-		provider:        modelProvider,
+		providers:       providers,
+		routes:          routes,
 		maxRequestBytes: cfg.MaxRequestBytes,
 		drainDelay:      cfg.DrainDelay,
 		shutdownTimeout: cfg.ShutdownTimeout,
@@ -90,6 +93,19 @@ func (server *Server) shutdown() error {
 	}
 	server.logger.Info("gateway stopped")
 	return nil
+}
+
+func (server *Server) getProvider(providerName string) (provider.Provider, error) {
+	if providerName == "" {
+		return nil, fmt.Errorf("provider name is empty")
+	}
+
+	result, ok := server.providers[providerName]
+	if !ok {
+		return nil, fmt.Errorf("provider %s not found", providerName)
+	}
+
+	return result, nil
 }
 
 func (server *Server) healthz(w http.ResponseWriter, _ *http.Request) {

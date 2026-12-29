@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -10,6 +11,7 @@ import (
 	"gateway/internal/config"
 	"gateway/internal/logging"
 	"gateway/internal/provider"
+	"gateway/internal/routing"
 	"gateway/internal/server"
 )
 
@@ -35,7 +37,39 @@ func run() error {
 	// After the first signal, a second Ctrl+C kills the process at once.
 	context.AfterFunc(ctx, stop)
 
-	openAI := provider.NewOpenAI(cfg.Provider)
-	serv := server.New(cfg, logger, openAI)
+	providers := map[string]provider.Provider{
+		"openai": provider.NewOpenAI(cfg.Provider),
+	}
+	names := make(map[string]struct{}, len(providers))
+	for name := range providers {
+		names[name] = struct{}{}
+	}
+	routes, err := routing.Open(cfg.RoutesFilePath, names)
+	if err != nil {
+		return err
+	}
+
+	reload := make(chan os.Signal, 1)
+	signal.Notify(reload, syscall.SIGHUP)
+	defer signal.Stop(reload)
+	go reloadRoutes(ctx, reload, routes, logger)
+
+	serv := server.New(cfg, logger, providers, routes)
 	return serv.Run(ctx)
+}
+
+// reloadRoutes reads the routes file again after each "kill -HUP".
+func reloadRoutes(ctx context.Context, reload <-chan os.Signal, routes *routing.Store, logger *slog.Logger) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-reload:
+			if err := routes.Reload(); err != nil {
+				logger.Error("could not reload routes, keeping the old ones", "error", err)
+				continue
+			}
+			logger.Info("routes reloaded")
+		}
+	}
 }
