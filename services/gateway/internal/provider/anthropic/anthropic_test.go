@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gateway/internal/config"
+	"gateway/internal/models"
 	"gateway/internal/provider"
 )
 
@@ -34,7 +35,8 @@ func ask(t *testing.T, cfg config.Provider, body string, handler http.HandlerFun
 	upstream := httptest.NewServer(handler)
 	t.Cleanup(upstream.Close)
 	cfg.URL, cfg.Key = upstream.URL, config.NewSecret("sk-ant-test")
-	anthropic := New(config.Anthropic{Provider: cfg, DefaultMaxTokens: 500})
+	unknown := func(string) models.Metadata { return models.Metadata{} }
+	anthropic := New(config.Anthropic{Provider: cfg, DefaultMaxTokens: 500}, unknown)
 	return anthropic.Chat(context.Background(), []byte(body))
 }
 
@@ -134,13 +136,13 @@ func TestStopsSilentStream(t *testing.T) {
 	}
 }
 
-func checkTranslation(t *testing.T, request, want string) {
+func checkTranslation(t *testing.T, metadata models.Metadata, request, want string) {
 	t.Helper()
 	chat, err := parseChatRequest([]byte(request))
 	if err != nil {
 		t.Fatal(err)
 	}
-	translated, err := toAnthropic(chat, 500)
+	translated, err := toAnthropic(chat, metadata, 500)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +154,7 @@ func checkTranslation(t *testing.T, request, want string) {
 }
 
 func TestToAnthropicTranslatesWholeConversation(t *testing.T) {
-	checkTranslation(t, `{
+	checkTranslation(t, models.Metadata{}, `{
 		"model": "claude", "max_completion_tokens": 50, "stop": "END", "stream": true,
 		"temperature": 0.2, "seed": 1, "reasoning_effort": "high", "thinking": {"type": "adaptive", "display": "summarized"},
 		"cache_control": {"type": "ephemeral"}, "parallel_tool_calls": false, "tool_choice": "auto",
@@ -209,30 +211,45 @@ func TestToAnthropicTranslatesWholeConversation(t *testing.T) {
 
 func TestToAnthropicPlacesSystemMessages(t *testing.T) {
 	text := func(text string) string { return `[{"type":"text","text":"` + text + `"}]` }
-	tests := map[string]struct{ model, chat, want string }{
-		"stays after the user": {"claude-opus-5-6",
+	tests := map[string]struct {
+		allowed    models.SystemMessagePlacement
+		chat, want string
+	}{
+		"stays after the user": {models.SystemAnywhere,
 			`{"role":"user","content":"a"},{"role":"system","content":"b"},{"role":"assistant","content":"c"},{"role":"user","content":"d"}`,
 			`"messages":[{"role":"user","content":` + text("a") + `},{"role":"system","content":` + text("b") + `},
 				{"role":"assistant","content":` + text("c") + `},{"role":"user","content":` + text("d") + `}]`},
-		"no user before it": {"claude-opus-5-6",
+		"no user before it": {"",
 			`{"role":"user","content":"a"},{"role":"assistant","content":"b"},{"role":"system","content":"c"}`,
 			`"messages":[{"role":"user","content":` + text("a") + `},{"role":"assistant","content":` + text("b") + `},{"role":"user","content":` + text("c") + `}]`},
-		"old model": {"claude-haiku-4-5",
+		"old model": {models.SystemOnlyAtStart,
 			`{"role":"user","content":"a"},{"role":"system","content":"b"}`,
 			`"system":` + text("b") + `,"messages":[{"role":"user","content":` + text("a") + `}]`},
 	}
 	for title, test := range tests {
 		t.Run(title, func(t *testing.T) {
-			start := `{"model":"` + test.model + `",`
-			checkTranslation(t, start+`"messages":[`+test.chat+`]}`, start+`"max_tokens":500,`+test.want+`}`)
+			checkTranslation(t, models.Metadata{SystemMessagePlacement: test.allowed},
+				`{"model":"claude","messages":[`+test.chat+`]}`, `{"model":"claude","max_tokens":500,`+test.want+`}`)
 		})
 	}
 }
 
 func TestTranslateEffort(t *testing.T) {
-	for effort, want := range map[string]string{"": "", "none": "low", "minimal": "low", "medium": "medium", "max": "max"} {
-		if got := translateEffort(effort); got != want {
-			t.Errorf("%q: got %q, want %q", effort, got, want)
+	noEffort := models.Metadata{SupportedEfforts: []string{}}
+	tests := []struct {
+		effort string
+		model  models.Metadata
+		want   string
+	}{
+		{"", models.Metadata{}, ""},
+		{"none", models.Metadata{}, "low"},
+		{"minimal", models.Metadata{}, "low"},
+		{"high", models.Metadata{}, "high"},
+		{"none", noEffort, ""},
+	}
+	for _, test := range tests {
+		if got := translateEffort(test.effort, test.model); got != test.want {
+			t.Errorf("%q with %+v: got %q, want %q", test.effort, test.model, got, test.want)
 		}
 	}
 }
@@ -257,7 +274,7 @@ const thinkingCalls = `[
 // Claude gets exactly what it wrote.
 func checkGoesBack(t *testing.T, message string) {
 	t.Helper()
-	checkTranslation(t, `{"model":"claude","messages":[{"role":"user","content":"Hi"},`+message+`,
+	checkTranslation(t, models.Metadata{}, `{"model":"claude","messages":[{"role":"user","content":"Hi"},`+message+`,
 			{"role":"tool","tool_call_id":"a","content":"rain"},{"role":"tool","tool_call_id":"b","content":"noon"}]}`,
 		`{"model":"claude","max_tokens":500,"messages":[
 			{"role":"user","content":[{"type":"text","text":"Hi"}]},

@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
+
+	"gateway/internal/models"
 )
 
 type anthropicRequest struct {
@@ -88,7 +89,7 @@ type outputFormat struct {
 //
 // Fields without an Anthropic equivalent are left out, such as seed. So are
 // temperature and top_p, because Anthropic refuses every request that has them.
-func toAnthropic(chat chatRequest, defaultMaxTokens int64) (anthropicRequest, error) {
+func toAnthropic(chat chatRequest, metadata models.Metadata, defaultMaxTokens int64) (anthropicRequest, error) {
 	if chat.N != nil && *chat.N != 1 {
 		return anthropicRequest{}, errors.New("n must be 1 for this model")
 	}
@@ -96,7 +97,7 @@ func toAnthropic(chat chatRequest, defaultMaxTokens int64) (anthropicRequest, er
 		return anthropicRequest{}, errors.New("functions are not supported, use tools")
 	}
 
-	system, messages, err := translateMessages(chat.Messages, !slices.Contains(systemOnlyAtStart, chat.Model))
+	system, messages, err := translateMessages(chat.Messages, metadata.SystemMessagePlacement)
 	if err != nil {
 		return anthropicRequest{}, err
 	}
@@ -113,7 +114,7 @@ func toAnthropic(chat chatRequest, defaultMaxTokens int64) (anthropicRequest, er
 		return anthropicRequest{}, err
 	}
 
-	outputConf := outputConfig{Effort: translateEffort(chat.ReasoningEffort), Format: format}
+	outputConf := outputConfig{Effort: translateEffort(chat.ReasoningEffort, metadata), Format: format}
 	return anthropicRequest{
 		Model:         chat.Model,
 		MaxTokens:     cmp.Or(chat.MaxCompletionTokens, chat.MaxTokens, defaultMaxTokens),
@@ -129,23 +130,12 @@ func toAnthropic(chat chatRequest, defaultMaxTokens int64) (anthropicRequest, er
 	}, nil
 }
 
-// systemOnlyAtStart are the models that refuse system messages later in the
-// conversation. New models accept them, so this list doesn't grow.
-var systemOnlyAtStart = []string{
-	"claude-sonnet-5",
-	"claude-opus-4-7",
-	"claude-opus-4-6",
-	"claude-sonnet-4-6",
-	"claude-opus-4-5", "claude-opus-4-5-20251101",
-	"claude-haiku-4-5", "claude-haiku-4-5-20251001",
-}
-
 // translateMessages also returns the system prompt, which Anthropic keeps apart.
 //
 // A system message from the middle of the conversation stays there. Moving it
 // to the system prompt would change what Claude saw before its earlier thinking,
-// and Anthropic refuses that.
-func translateMessages(chat []chatMessage, systemAnywhere bool) (system []anthropicBlock, messages []anthropicMessage, err error) {
+// and Anthropic refuses that. Only older models need it at the start.
+func translateMessages(chat []chatMessage, allowed models.SystemMessagePlacement) (system []anthropicBlock, messages []anthropicMessage, err error) {
 	var late []anthropicBlock // System messages that wait for the end of the user's turn.
 	for i, message := range chat {
 		blocks, err := translateContent(message.Content)
@@ -155,10 +145,10 @@ func translateMessages(chat []chatMessage, systemAnywhere bool) (system []anthro
 
 		switch message.Role {
 		case "system", "developer":
-			if systemAnywhere && len(messages) > 0 {
-				late = append(late, blocks...)
-			} else {
+			if len(messages) == 0 || allowed == models.SystemOnlyAtStart {
 				system = append(system, blocks...)
+			} else {
+				late = append(late, blocks...)
 			}
 		case "user":
 			messages = appendBlocks(messages, "user", blocks)
@@ -324,11 +314,11 @@ func parseToolChoice(data json.RawMessage) (*anthropicToolChoice, error) {
 
 // translateEffort uses the lowest effort for "none", because most Claude models
 // can't turn thinking off.
-func translateEffort(effort string) string {
+func translateEffort(effort string, metadata models.Metadata) string {
 	if effort == "none" || effort == "minimal" {
-		return "low"
+		effort = "low"
 	}
-	return effort
+	return metadata.ClosestSupportedEffort(effort)
 }
 
 func translateResponseFormat(format *responseFormat) (*outputFormat, error) {

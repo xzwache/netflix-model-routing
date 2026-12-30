@@ -3,6 +3,8 @@ package routing
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -83,5 +85,20 @@ func TestFindReturnsACopy(t *testing.T) {
 	route.Models[0].Model = "changed"
 	if got := modelOf(t, store); got != "big" {
 		t.Errorf("table was changed from outside: %q", got)
+	}
+}
+
+func TestModelsReturnsEachModelOnce(t *testing.T) {
+	store, err := Open(routesFile(t, `{
+		"a": {"models": ["openai/big", "openai/small"], "on_failure": "failover"},
+		"b": {"models": ["openai/big"], "on_failure": "fail"}
+	}`), providers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := store.Models()
+	slices.SortFunc(got, func(a, b Target) int { return strings.Compare(a.Model, b.Model) })
+	if want := []Target{{"openai", "big"}, {"openai", "small"}}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

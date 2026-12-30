@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"gateway/internal/config"
+	"gateway/internal/models"
 	"gateway/internal/provider"
 	"gateway/internal/provider/httpclient"
 )
@@ -25,14 +26,16 @@ type Provider struct {
 	key              config.Secret
 	client           *httpclient.Client
 	defaultMaxTokens int64
+	findMetadata     func(model string) models.Metadata
 }
 
-func New(cfg config.Anthropic) *Provider {
+func New(cfg config.Anthropic, findMetadata func(model string) models.Metadata) *Provider {
 	return &Provider{
 		url:              cfg.URL,
 		key:              cfg.Key,
 		client:           httpclient.New(cfg.Provider),
 		defaultMaxTokens: cfg.DefaultMaxTokens,
+		findMetadata:     findMetadata,
 	}
 }
 
@@ -41,7 +44,7 @@ func (anthropic *Provider) Chat(ctx context.Context, body []byte) (*provider.Ans
 	if err != nil {
 		return refuse(err)
 	}
-	translated, err := toAnthropic(chat, anthropic.defaultMaxTokens)
+	translated, err := toAnthropic(chat, anthropic.findMetadata(chat.Model), anthropic.defaultMaxTokens)
 	if err != nil {
 		return refuse(err)
 	}
@@ -50,11 +53,7 @@ func (anthropic *Provider) Chat(ctx context.Context, body []byte) (*provider.Ans
 		return nil, fmt.Errorf("write Anthropic request: %w", err)
 	}
 
-	header := http.Header{}
-	header.Set("Content-Type", "application/json")
-	header.Set("X-Api-Key", anthropic.key.Reveal())
-	header.Set("Anthropic-Version", apiVersion)
-	response, err := anthropic.client.Post(ctx, anthropic.url+"/messages", header, body)
+	response, err := anthropic.client.Post(ctx, anthropic.url+"/messages", newHeader(anthropic.key), body)
 	if err != nil {
 		return nil, fmt.Errorf("call Anthropic: %w", err)
 	}
@@ -66,6 +65,14 @@ func (anthropic *Provider) Chat(ctx context.Context, body []byte) (*provider.Ans
 		}, nil
 	}
 	return readAnswer(response)
+}
+
+func newHeader(key config.Secret) http.Header {
+	header := http.Header{}
+	header.Set("Content-Type", "application/json")
+	header.Set("X-Api-Key", key.Reveal())
+	header.Set("Anthropic-Version", apiVersion)
+	return header
 }
 
 func readAnswer(response *http.Response) (*provider.Answer, error) {

@@ -40,3 +40,8 @@ func (store *Store) Find(alias string) (Route, bool) {
 
 	return store.table.Load().Find(alias)
 }
+
+// Models returns every model in the current routes once.
+func (store *Store) Models() []Target {
+	return store.table.Load().Models()
+}

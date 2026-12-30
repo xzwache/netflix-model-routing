@@ -1,0 +1,10 @@
+{
+  "anthropic/claude-sonnet-5": {"system_message_placement": "only_at_start"},
+  "anthropic/claude-opus-4-7": {"system_message_placement": "only_at_start"},
+  "anthropic/claude-opus-4-6": {"system_message_placement": "only_at_start"},
+  "anthropic/claude-sonnet-4-6": {"system_message_placement": "only_at_start"},
+  "anthropic/claude-opus-4-5": {"system_message_placement": "only_at_start"},
+  "anthropic/claude-opus-4-5-20251101": {"system_message_placement": "only_at_start"},
+  "anthropic/claude-haiku-4-5": {"system_message_placement": "only_at_start"},
+  "anthropic/claude-haiku-4-5-20251001": {"system_message_placement": "only_at_start"}
+}

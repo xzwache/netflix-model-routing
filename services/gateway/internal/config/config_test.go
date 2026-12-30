@@ -18,6 +18,9 @@ func validSettings() map[string]string {
 		"GATEWAY_SHUTDOWN_TIMEOUT":                   "20s",
 		"GATEWAY_MAX_REQUEST_BYTES":                  "1000",
 		"GATEWAY_ROUTES_FILE_PATH":                   "routes.json",
+		"GATEWAY_MODELS_FILE_PATH":                   "models.json",
+		"GATEWAY_MODELS_REFRESH_INTERVAL":            "10m",
+		"GATEWAY_MODELS_REFRESH_TIMEOUT":             "6s",
 		"GATEWAY_PROVIDER_URL":                       "https://provider.test/v1",
 		"GATEWAY_PROVIDER_KEY":                       "sk-test",
 		"GATEWAY_PROVIDER_DIAL_TIMEOUT":              "1s",
@@ -46,6 +49,11 @@ func TestLoadReadsSettings(t *testing.T) {
 		ShutdownTimeout:   20 * time.Second,
 		MaxRequestBytes:   1000,
 		RoutesFilePath:    "routes.json",
+
+		ModelsFilePath:        "models.json",
+		ModelsRefreshInterval: 10 * time.Minute,
+		ModelsRefreshTimeout:  6 * time.Second,
+
 		Provider: Provider{
 			URL:                     "https://provider.test/v1",
 			Key:                     NewSecret("sk-test"),

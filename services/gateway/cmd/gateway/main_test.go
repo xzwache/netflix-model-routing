@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"gateway/internal/logging"
 	"gateway/internal/routing"
@@ -34,7 +35,12 @@ func TestReloadSignalKeepsOldRoutesWhenFileIsWrong(t *testing.T) {
 	}
 	lines := bufio.NewScanner(output)
 	reload := make(chan os.Signal)
-	go reloadRoutes(t.Context(), reload, routes, logger)
+	timer := make(chan time.Time)
+	refreshed := make(chan struct{}, 1)
+	go keepUpdated(t.Context(), reload, timer, routes, func() { refreshed <- struct{}{} }, logger)
+
+	timer <- time.Now()
+	<-refreshed
 
 	steps := []struct{ file, log string }{
 		{`{"new": {"models": ["openai/m"], "on_failure": "fail"}}`, "routes reloaded"},
@@ -49,5 +55,6 @@ func TestReloadSignalKeepsOldRoutesWhenFileIsWrong(t *testing.T) {
 		if _, found := routes.Find("new"); !found {
 			t.Errorf("after %q the new route is missing", step.log)
 		}
+		<-refreshed
 	}
 }

@@ -94,6 +94,17 @@ func (table *Table) Find(alias string) (Route, bool) {
 	return route, found
 }
 
+// Models returns every model in the table once.
+func (table *Table) Models() []Target {
+	unique := map[Target]struct{}{}
+	for _, route := range table.routes {
+		for _, target := range route.Models {
+			unique[target] = struct{}{}
+		}
+	}
+	return slices.Collect(maps.Keys(unique))
+}
+
 func (route Route) validate(providers map[string]struct{}) error {
 	if len(route.Models) == 0 {
 		return errors.New("has no models")

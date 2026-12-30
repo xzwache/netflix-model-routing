@@ -16,8 +16,13 @@ type Config struct {
 	ShutdownTimeout   time.Duration
 	MaxRequestBytes   int64
 	RoutesFilePath    string
-	Provider          Provider
-	Anthropic         Anthropic
+
+	ModelsFilePath        string
+	ModelsRefreshInterval time.Duration
+	ModelsRefreshTimeout  time.Duration
+
+	Provider  Provider
+	Anthropic Anthropic
 }
 
 // Provider has one time limit for each stage of a request.
@@ -51,6 +56,11 @@ func Load(getenv func(string) string) (Config, error) {
 		ShutdownTimeout:   r.positiveDuration("GATEWAY_SHUTDOWN_TIMEOUT"),
 		MaxRequestBytes:   r.positiveNumber("GATEWAY_MAX_REQUEST_BYTES"),
 		RoutesFilePath:    r.text("GATEWAY_ROUTES_FILE_PATH"),
+
+		ModelsFilePath:        r.text("GATEWAY_MODELS_FILE_PATH"),
+		ModelsRefreshInterval: r.positiveDuration("GATEWAY_MODELS_REFRESH_INTERVAL"),
+		ModelsRefreshTimeout:  r.positiveDuration("GATEWAY_MODELS_REFRESH_TIMEOUT"),
+
 		Provider: Provider{
 			URL:                     r.text("GATEWAY_PROVIDER_URL"),
 			Key:                     NewSecret(r.text("GATEWAY_PROVIDER_KEY")),

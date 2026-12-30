@@ -40,6 +40,15 @@ func New(cfg config.Provider) *Client {
 
 // Post returns a response whose Body the caller must close.
 func (client *Client) Post(ctx context.Context, url string, header http.Header, body []byte) (*http.Response, error) {
+	return client.call(ctx, http.MethodPost, url, header, body)
+}
+
+// Get returns a response whose Body the caller must close.
+func (client *Client) Get(ctx context.Context, url string, header http.Header) (*http.Response, error) {
+	return client.call(ctx, http.MethodGet, url, header, nil)
+}
+
+func (client *Client) call(ctx context.Context, method, url string, header http.Header, body []byte) (*http.Response, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	ctx, stopDeadline := context.WithTimeout(ctx, client.requestTimeout)
 	release := func() {
@@ -47,7 +56,7 @@ func (client *Client) Post(ctx context.Context, url string, header http.Header, 
 		cancel(nil)
 	}
 
-	response, err := client.send(ctx, url, header, body)
+	response, err := client.send(ctx, method, url, header, body)
 	if err != nil {
 		release()
 		return nil, err
@@ -63,8 +72,8 @@ func (client *Client) Post(ctx context.Context, url string, header http.Header, 
 	return response, nil
 }
 
-func (client *Client) send(ctx context.Context, url string, header http.Header, body []byte) (*http.Response, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+func (client *Client) send(ctx context.Context, method, url string, header http.Header, body []byte) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
