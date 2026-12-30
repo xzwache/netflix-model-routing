@@ -1,4 +1,4 @@
-package provider
+package httpclient
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gateway/internal/config"
+	"gateway/internal/provider"
 )
 
 func timeouts() config.Provider {
@@ -23,54 +24,36 @@ func timeouts() config.Provider {
 	}
 }
 
-func callOpenAI(t *testing.T, cfg config.Provider, handler http.HandlerFunc) (*Answer, error) {
+func post(t *testing.T, cfg config.Provider, handler http.HandlerFunc) (*http.Response, error) {
 	t.Helper()
 	upstream := httptest.NewServer(handler)
 	t.Cleanup(upstream.Close)
-	cfg.URL, cfg.Key = upstream.URL, config.NewSecret("sk-test")
-	openAI := NewOpenAI(cfg)
-	return openAI.Chat(context.Background(), []byte(`{"model":"m"}`))
+	return New(cfg).Post(context.Background(), upstream.URL, http.Header{}, []byte("{}"))
 }
 
-func TestOpenAISendsRequestAndReturnsAnswer(t *testing.T) {
-	answer, err := callOpenAI(t, timeouts(), func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		if string(body) != `{"model":"m"}` || r.URL.Path != "/chat/completions" {
-			t.Errorf("provider got %s %s", r.URL.Path, body)
+func TestDoesNotFollowRedirects(t *testing.T) {
+	_, err := post(t, timeouts(), func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/other" {
+			t.Error("followed the redirect")
 		}
-		if r.Header.Get("Authorization") != "Bearer sk-test" {
-			t.Error("provider got no key")
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Retry-After", "7")
-		w.WriteHeader(http.StatusTooManyRequests)
-		io.WriteString(w, `{"id":"1"}`)
+		http.Redirect(w, r, "/other", http.StatusTemporaryRedirect)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer answer.Body.Close()
-
-	body, err := io.ReadAll(answer.Body)
-	if err != nil || string(body) != `{"id":"1"}` {
-		t.Errorf("got body %s, error %v", body, err)
-	}
-	if answer.Status != http.StatusTooManyRequests || answer.ContentType != "application/json" || answer.RetryAfter != "7" {
-		t.Errorf("got %+v", answer)
+	if err == nil {
+		t.Error("got no error")
 	}
 }
 
-func TestOpenAIReportsRefusedKey(t *testing.T) {
-	_, err := callOpenAI(t, timeouts(), func(w http.ResponseWriter, _ *http.Request) {
+func TestReportsRefusedKey(t *testing.T) {
+	_, err := post(t, timeouts(), func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	})
-	if !errors.Is(err, ErrKeyRefused) {
+	if !errors.Is(err, provider.ErrKeyRefused) {
 		t.Errorf("got %v, want ErrKeyRefused", err)
 	}
 }
 
-func TestOpenAIReportsBrokenConnection(t *testing.T) {
-	_, err := callOpenAI(t, timeouts(), func(http.ResponseWriter, *http.Request) {
+func TestReportsBrokenConnection(t *testing.T) {
+	_, err := post(t, timeouts(), func(http.ResponseWriter, *http.Request) {
 		panic(http.ErrAbortHandler)
 	})
 	if err == nil {
@@ -78,10 +61,11 @@ func TestOpenAIReportsBrokenConnection(t *testing.T) {
 	}
 }
 
-func TestOpenAILimitsWaitForHeaders(t *testing.T) {
+func TestLimitsWaitForHeaders(t *testing.T) {
 	cfg := timeouts()
 	cfg.ResponseHeaderTimeout = 20 * time.Millisecond
-	_, err := callOpenAI(t, cfg, func(_ http.ResponseWriter, r *http.Request) {
+	_, err := post(t, cfg, func(_ http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body) // Go notices that the client left only after the body is read.
 		<-r.Context().Done()
 	})
 	if !isTimeout(err) {
@@ -96,13 +80,13 @@ func startThenGoSilent(w http.ResponseWriter, r *http.Request) {
 	<-r.Context().Done()
 }
 
-func TestOpenAIStopsSilentStream(t *testing.T) {
+func TestStopsSilentStream(t *testing.T) {
 	cfg := timeouts()
 	cfg.StreamInactivityTimeout = 20 * time.Millisecond
-	checkStreamEnds(t, cfg, startThenGoSilent, ErrStreamInactive)
+	checkStreamEnds(t, cfg, startThenGoSilent, provider.ErrStreamInactive)
 }
 
-func TestOpenAILimitsWholeRequest(t *testing.T) {
+func TestLimitsWholeRequest(t *testing.T) {
 	cfg := timeouts()
 	cfg.RequestTimeout = 100 * time.Millisecond
 	checkStreamEnds(t, cfg, startThenGoSilent, context.DeadlineExceeded)
@@ -110,21 +94,21 @@ func TestOpenAILimitsWholeRequest(t *testing.T) {
 
 func checkStreamEnds(t *testing.T, cfg config.Provider, handler http.HandlerFunc, want error) {
 	t.Helper()
-	answer, err := callOpenAI(t, cfg, handler)
+	response, err := post(t, cfg, handler)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer answer.Body.Close()
-	body, err := io.ReadAll(answer.Body)
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
 	if string(body) != "hello" || !errors.Is(err, want) {
 		t.Errorf("got %q and error %v, want hello and %v", body, err, want)
 	}
 }
 
-func TestOpenAIKeepsLongActiveStream(t *testing.T) {
+func TestKeepsLongActiveStream(t *testing.T) {
 	cfg := timeouts()
 	cfg.StreamInactivityTimeout = 200 * time.Millisecond
-	answer, err := callOpenAI(t, cfg, func(w http.ResponseWriter, _ *http.Request) {
+	response, err := post(t, cfg, func(w http.ResponseWriter, _ *http.Request) {
 		for range 10 {
 			io.WriteString(w, "a")
 			w.(http.Flusher).Flush()
@@ -134,8 +118,8 @@ func TestOpenAIKeepsLongActiveStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer answer.Body.Close()
-	if body, err := io.ReadAll(answer.Body); err != nil || len(body) != 10 {
+	defer response.Body.Close()
+	if body, err := io.ReadAll(response.Body); err != nil || len(body) != 10 {
 		t.Errorf("got %q and error %v", body, err)
 	}
 }
@@ -145,16 +129,15 @@ func isTimeout(err error) bool {
 	return errors.As(err, &netError) && netError.Timeout()
 }
 
-func TestOpenAILimitsDial(t *testing.T) {
+func TestLimitsDial(t *testing.T) {
 	cfg := timeouts()
-	cfg.URL = "http://127.0.0.1:1"
 	cfg.DialTimeout = time.Nanosecond
-	if _, err := NewOpenAI(cfg).Chat(context.Background(), nil); !isTimeout(err) {
+	if _, err := New(cfg).Post(context.Background(), "http://127.0.0.1:1", http.Header{}, nil); !isTimeout(err) {
 		t.Errorf("got %v, want a timeout", err)
 	}
 }
 
-func TestOpenAILimitsTLSHandshake(t *testing.T) {
+func TestLimitsTLSHandshake(t *testing.T) {
 	// Accepts connections but never answers the handshake.
 	silent, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -163,10 +146,9 @@ func TestOpenAILimitsTLSHandshake(t *testing.T) {
 	defer silent.Close()
 
 	cfg := timeouts()
-	cfg.URL = "https://" + silent.Addr().String()
 	cfg.TLSHandshakeTimeout = 20 * time.Millisecond
 	start := time.Now()
-	if _, err := NewOpenAI(cfg).Chat(context.Background(), nil); !isTimeout(err) {
+	if _, err := New(cfg).Post(context.Background(), "https://"+silent.Addr().String(), http.Header{}, nil); !isTimeout(err) {
 		t.Errorf("got %v, want a timeout", err)
 	}
 	if waited := time.Since(start); waited > time.Second {

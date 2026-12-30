@@ -17,6 +17,10 @@ func validSettings() map[string]string {
 		"GATEWAY_DRAIN_DELAY":                        "0s",
 		"GATEWAY_SHUTDOWN_TIMEOUT":                   "20s",
 		"GATEWAY_MAX_REQUEST_BYTES":                  "1000",
+		"GATEWAY_ROUTES_FILE_PATH":                   "routes.json",
+		"GATEWAY_MODELS_FILE_PATH":                   "models.json",
+		"GATEWAY_MODELS_REFRESH_INTERVAL":            "10m",
+		"GATEWAY_MODELS_REFRESH_TIMEOUT":             "6s",
 		"GATEWAY_PROVIDER_URL":                       "https://provider.test/v1",
 		"GATEWAY_PROVIDER_KEY":                       "sk-test",
 		"GATEWAY_PROVIDER_DIAL_TIMEOUT":              "1s",
@@ -44,6 +48,12 @@ func TestLoadReadsSettings(t *testing.T) {
 		IdleTimeout:       2 * time.Minute,
 		ShutdownTimeout:   20 * time.Second,
 		MaxRequestBytes:   1000,
+		RoutesFilePath:    "routes.json",
+
+		ModelsFilePath:        "models.json",
+		ModelsRefreshInterval: 10 * time.Minute,
+		ModelsRefreshTimeout:  6 * time.Second,
+
 		Provider: Provider{
 			URL:                     "https://provider.test/v1",
 			Key:                     NewSecret("sk-test"),
@@ -89,5 +99,32 @@ func TestLoadReportsEveryProblem(t *testing.T) {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("error doesn't mention %s", name)
 		}
+	}
+}
+
+func TestLoadAnthropic(t *testing.T) {
+	settings := validSettings()
+	if got, err := load(settings); err != nil || got.Anthropic.Enabled() {
+		t.Errorf("without a key: got %+v and error %v", got.Anthropic, err)
+	}
+
+	settings["GATEWAY_ANTHROPIC_KEY"] = "sk-ant-test"
+	_, err := load(settings)
+	for _, name := range []string{"GATEWAY_ANTHROPIC_URL", "GATEWAY_ANTHROPIC_DEFAULT_MAX_TOKENS"} {
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("got error %v, want one that names %s", err, name)
+		}
+	}
+
+	settings["GATEWAY_ANTHROPIC_URL"] = "https://anthropic.test/v1"
+	settings["GATEWAY_ANTHROPIC_DEFAULT_MAX_TOKENS"] = "500"
+	got, err := load(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Anthropic{Provider: got.Provider, DefaultMaxTokens: 500}
+	want.URL, want.Key = "https://anthropic.test/v1", NewSecret("sk-ant-test")
+	if !got.Anthropic.Enabled() || got.Anthropic != want {
+		t.Errorf("got %+v, want %+v", got.Anthropic, want)
 	}
 }

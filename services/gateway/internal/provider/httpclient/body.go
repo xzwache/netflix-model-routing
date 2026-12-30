@@ -1,14 +1,13 @@
-package provider
+package httpclient
 
 import (
 	"context"
 	"errors"
 	"io"
 	"time"
-)
 
-// ErrStreamInactive means the provider started an answer and then went silent.
-var ErrStreamInactive = errors.New("provider stopped sending its answer")
+	"gateway/internal/provider"
+)
 
 // watchedBody cancels the request when the provider is silent for too long.
 type watchedBody struct {
@@ -21,7 +20,7 @@ type watchedBody struct {
 
 func (body *watchedBody) Read(buffer []byte) (int, error) {
 	// The timer runs only while we wait for the provider, so a slow agent doesn't count.
-	timer := time.AfterFunc(body.inactivityTimeout, func() { body.cancel(ErrStreamInactive) })
+	timer := time.AfterFunc(body.inactivityTimeout, func() { body.cancel(provider.ErrStreamInactive) })
 	defer timer.Stop()
 
 	n, err := body.ReadCloser.Read(buffer)

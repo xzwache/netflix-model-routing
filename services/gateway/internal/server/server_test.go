@@ -19,7 +19,7 @@ func status(s *Server, path string) int {
 }
 
 func TestReadyzFailsDuringShutdownButHealthzDoesNot(t *testing.T) {
-	s := New(config.Config{}, slog.New(slog.DiscardHandler), nil)
+	s := newTestServer(t, config.Config{}, slog.New(slog.DiscardHandler), nil)
 
 	s.ready.Store(true)
 	if got := status(s, "/readyz"); got != http.StatusOK {
@@ -58,7 +58,7 @@ func startWithSlowRequest(t *testing.T, shutdownTimeout time.Duration) slowServe
 	}
 
 	arrived := make(chan struct{})
-	s := New(config.Config{ShutdownTimeout: shutdownTimeout}, slog.New(slog.DiscardHandler), nil)
+	s := newTestServer(t, config.Config{ShutdownTimeout: shutdownTimeout}, slog.New(slog.DiscardHandler), nil)
 	s.http.Handler = http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		close(arrived)
 		<-slow.finish
