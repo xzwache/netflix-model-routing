@@ -17,6 +17,7 @@ type Config struct {
 	MaxRequestBytes   int64
 	RoutesFilePath    string
 	Provider          Provider
+	Anthropic         Anthropic
 }
 
 // Provider has one time limit for each stage of a request.
@@ -29,6 +30,14 @@ type Provider struct {
 	StreamInactivityTimeout time.Duration
 	RequestTimeout          time.Duration
 }
+
+// Anthropic is empty when its key is not set. Then the gateway runs without it.
+type Anthropic struct {
+	Provider
+	DefaultMaxTokens int64 // Anthropic needs a limit, but agents often don't send one.
+}
+
+func (anthropic Anthropic) Enabled() bool { return anthropic.Key != Secret{} }
 
 func Load(getenv func(string) string) (Config, error) {
 	r := reader{getenv: getenv}
@@ -52,8 +61,23 @@ func Load(getenv func(string) string) (Config, error) {
 			RequestTimeout:          r.positiveDuration("GATEWAY_PROVIDER_REQUEST_TIMEOUT"),
 		},
 	}
+	cfg.Anthropic = loadAnthropic(&r, cfg.Provider)
 	if err := errors.Join(r.errs...); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// loadAnthropic uses the same time limits as the first provider.
+func loadAnthropic(r *reader, provider Provider) Anthropic {
+	key := r.getenv("GATEWAY_ANTHROPIC_KEY")
+	if key == "" {
+		return Anthropic{}
+	}
+	provider.Key = NewSecret(key)
+	provider.URL = r.text("GATEWAY_ANTHROPIC_URL")
+	return Anthropic{
+		Provider:         provider,
+		DefaultMaxTokens: r.positiveNumber("GATEWAY_ANTHROPIC_DEFAULT_MAX_TOKENS"),
+	}
 }

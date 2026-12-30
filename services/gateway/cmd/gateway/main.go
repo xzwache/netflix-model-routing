@@ -11,6 +11,8 @@ import (
 	"gateway/internal/config"
 	"gateway/internal/logging"
 	"gateway/internal/provider"
+	"gateway/internal/provider/anthropic"
+	"gateway/internal/provider/openai"
 	"gateway/internal/routing"
 	"gateway/internal/server"
 )
@@ -38,7 +40,10 @@ func run() error {
 	context.AfterFunc(ctx, stop)
 
 	providers := map[string]provider.Provider{
-		"openai": provider.NewOpenAI(cfg.Provider),
+		"openai": openai.New(cfg.Provider),
+	}
+	if cfg.Anthropic.Enabled() {
+		providers["anthropic"] = anthropic.New(cfg.Anthropic)
 	}
 	names := make(map[string]struct{}, len(providers))
 	for name := range providers {

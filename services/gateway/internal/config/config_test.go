@@ -93,3 +93,30 @@ func TestLoadReportsEveryProblem(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadAnthropic(t *testing.T) {
+	settings := validSettings()
+	if got, err := load(settings); err != nil || got.Anthropic.Enabled() {
+		t.Errorf("without a key: got %+v and error %v", got.Anthropic, err)
+	}
+
+	settings["GATEWAY_ANTHROPIC_KEY"] = "sk-ant-test"
+	_, err := load(settings)
+	for _, name := range []string{"GATEWAY_ANTHROPIC_URL", "GATEWAY_ANTHROPIC_DEFAULT_MAX_TOKENS"} {
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("got error %v, want one that names %s", err, name)
+		}
+	}
+
+	settings["GATEWAY_ANTHROPIC_URL"] = "https://anthropic.test/v1"
+	settings["GATEWAY_ANTHROPIC_DEFAULT_MAX_TOKENS"] = "500"
+	got, err := load(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Anthropic{Provider: got.Provider, DefaultMaxTokens: 500}
+	want.URL, want.Key = "https://anthropic.test/v1", NewSecret("sk-ant-test")
+	if !got.Anthropic.Enabled() || got.Anthropic != want {
+		t.Errorf("got %+v, want %+v", got.Anthropic, want)
+	}
+}
